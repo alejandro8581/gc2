@@ -1,3 +1,5 @@
+#version 120
+
 uniform sampler2D u_Texture;
 uniform int u_TextureEnabled;
 uniform int u_Shading;

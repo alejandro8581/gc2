@@ -87,6 +87,59 @@
 
 #include "Objects.h"
 #include <GL\glui.h>
+#include <iostream>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+static const char *MAIN_WINDOW_TITLE = "CarGL - Practica 2 (Graficos por Computador)";
+
+#ifdef _WIN32
+static WNDPROC previousWindowProcedure = NULL;
+
+static LRESULT CALLBACK MainWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_MOUSEWHEEL)
+    {
+        float notches = static_cast<short>(HIWORD(wParam)) / static_cast<float>(WHEEL_DELTA);
+        POINT cursor;
+        cursor.x = static_cast<short>(LOWORD(lParam));
+        cursor.y = static_cast<short>(HIWORD(lParam));
+        ScreenToClient(window, &cursor);
+
+        int vx, vy, vw, vh;
+        GLUI_Master.get_viewport_area(&vx, &vy, &vw, &vh);
+        RECT client;
+        GetClientRect(window, &client);
+        int glY = client.bottom - cursor.y - 1;
+        if (cursor.x >= vx + vw && cursor.x < client.right &&
+            glY >= vy && glY < vy + vh)
+        {
+            gui.ScrollOptionsPanel(notches);
+            return 0;
+        }
+    }
+
+    return CallWindowProc(previousWindowProcedure, window, message, wParam, lParam);
+}
+
+static bool InstallMouseWheelHandler()
+{
+    HWND window = FindWindowA(NULL, MAIN_WINDOW_TITLE);
+    if (window == NULL)
+        return false;
+
+    SetLastError(0);
+    previousWindowProcedure = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtr(window, GWLP_WNDPROC,
+                         reinterpret_cast<LONG_PTR>(MainWindowProcedure)));
+    return previousWindowProcedure != NULL;
+}
+#endif
 
 /**************************************** myGlutKeyboard() **********/
 
@@ -107,32 +160,96 @@ void Keyboard(unsigned char Key, int x, int y)
 
 /**************************************** mySpecialKey() *************/
 
+static bool moveForward = false;
+static bool moveBackward = false;
+static bool steerLeft = false;
+static bool steerRight = false;
+static int lastControlTime = -1;
+
+static void UpdateCarControls()
+{
+    int currentTime = glutGet(GLUT_ELAPSED_TIME);
+    if (lastControlTime < 0)
+    {
+        lastControlTime = currentTime;
+        return;
+    }
+
+    int elapsed = currentTime - lastControlTime;
+    lastControlTime = currentTime;
+    if (elapsed > 100)
+        elapsed = 100;
+    if (elapsed <= 0)
+        return;
+
+    TPrimitiva *car = escena.GetCar(escena.seleccion);
+    if (car == NULL)
+        return;
+
+    float steps = elapsed / 30.0f;
+    bool changed = false;
+    if (steerLeft != steerRight)
+    {
+        float steeringStep = steerLeft ? 5.0f : -5.0f;
+        car->direccion = glm::clamp(car->direccion + steeringStep * steps, -35.0f, 35.0f);
+        changed = true;
+    }
+
+    float movement = (moveForward ? 1.0f : 0.0f) - (moveBackward ? 1.0f : 0.0f);
+    if (movement != 0.0f)
+    {
+        car->Mover(PASO_COCHE * steps * movement);
+        changed = true;
+    }
+
+    if (changed)
+        glutPostRedisplay();
+}
+
 static void SpecialKey(int key, int x, int y)
 {
     TPrimitiva *car = escena.GetCar(escena.seleccion);
 
-    // Comprobar que el puntero car no sea NULL (seleccion = NINGUNO)
     if (car == NULL)
         return;
 
     switch (key)
     {
-        case GLUT_KEY_UP:   // El coche avanza (las ruedas giran seg�n el recorrido)
-            car->Mover(PASO_COCHE);
+        case GLUT_KEY_UP:
+            if (!moveForward)
+                car->Mover(PASO_COCHE);
+            moveForward = true;
             break;
-        case GLUT_KEY_DOWN:   // El coche retrocede
-            car->Mover(-PASO_COCHE);
+        case GLUT_KEY_DOWN:
+            if (!moveBackward)
+                car->Mover(-PASO_COCHE);
+            moveBackward = true;
             break;
         case GLUT_KEY_LEFT:
-            car->direccion = glm::clamp(car->direccion - 5.0f, -35.0f, 35.0f);
-            car->ry -= 3.0f;
+            if (!steerLeft)
+                car->direccion = glm::clamp(car->direccion + 5.0f, -35.0f, 35.0f);
+            steerLeft = true;
             break;
         case GLUT_KEY_RIGHT:
-            car->direccion = glm::clamp(car->direccion + 5.0f, -35.0f, 35.0f);
-            car->ry += 3.0f;
+            if (!steerRight)
+                car->direccion = glm::clamp(car->direccion - 5.0f, -35.0f, 35.0f);
+            steerRight = true;
             break;
     }
 
+    glutPostRedisplay();
+}
+
+static void SpecialKeyUp(int key, int x, int y)
+{
+    switch (key)
+    {
+        case GLUT_KEY_UP:    moveForward = false;  break;
+        case GLUT_KEY_DOWN:  moveBackward = false; break;
+        case GLUT_KEY_LEFT:  steerLeft = false;     break;
+        case GLUT_KEY_RIGHT: steerRight = false;    break;
+        default: return;
+    }
     glutPostRedisplay();
 }
 
@@ -155,6 +272,7 @@ void Render()
 
 void Idle()
 {
+    UpdateCarControls();
     gui.Idle();
 }
 
@@ -176,16 +294,21 @@ int main(int argc, char* argv[])
     glutInitWindowPosition( 10, 10 );
     glutInitWindowSize( 1200, 800 );
 
-    int main_window = glutCreateWindow( "CarGL - Practica 2 (Graficos por Computador)" );
+    int main_window = glutCreateWindow( MAIN_WINDOW_TITLE );
 
     // Inicializa los valores de OpenGL para esta Aplicaci�n
     escena.InitGL();
     gui.Init(main_window);
+#ifdef _WIN32
+    if (!InstallMouseWheelHandler())
+        std::cerr << "ERROR: no se pudo habilitar el desplazamiento del panel de opciones." << std::endl;
+#endif
 
     glutDisplayFunc( Render );
     GLUI_Master.set_glutReshapeFunc( Reshape );
     GLUI_Master.set_glutKeyboardFunc( Keyboard );
     GLUI_Master.set_glutSpecialFunc( SpecialKey );
+    glutSpecialUpFunc( SpecialKeyUp );
     GLUI_Master.set_glutMouseFunc( Mouse );
     glutMotionFunc( Motion );
 

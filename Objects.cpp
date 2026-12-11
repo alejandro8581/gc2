@@ -20,6 +20,7 @@
 #include <iostream>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 #include "load3ds.c"
 
@@ -459,6 +460,37 @@ static const TModeloCargado &ObtenerModelo(const TInfoModelo *info)
 TEscena escena;
 TGui    gui;
 
+struct TPanelControlPosition
+{
+    GLUI_Control *control;
+    int y;
+};
+
+static std::vector<TPanelControlPosition> panelControlPositions;
+static int panelScrollOffset = 0;
+
+static void RecordPanelControls(GLUI_Node *parent)
+{
+    for (GLUI_Node *node = parent->first_child(); node != NULL; node = node->next())
+    {
+        GLUI_Control *control = dynamic_cast<GLUI_Control *>(node);
+        if (control != NULL)
+        {
+            TPanelControlPosition position = { control, control->y_abs };
+            panelControlPositions.push_back(position);
+        }
+        RecordPanelControls(node);
+    }
+}
+
+static void CapturePanelLayout(GLUI *panel)
+{
+    panelControlPositions.clear();
+    panelScrollOffset = 0;
+    if (panel != NULL && panel->first_child() != NULL)
+        RecordPanelControls(panel->first_child());
+}
+
 //************************************************************** Clase TPrimitiva
 
 TPrimitiva::TPrimitiva(int DL, int t)
@@ -605,8 +637,18 @@ void __fastcall TPrimitiva::Render(int seleccion, bool reflejo)
 void __fastcall TPrimitiva::Mover(float distancia)
 {
     float ang = (float) glm::radians(ry);
-    tx += distancia * sin(ang);
-    tz += distancia * cos(ang);
+    float zDelantero = (posRuedas[0][2] + posRuedas[1][2]) * 0.5f;
+    float zTrasero = (posRuedas[2][2] + posRuedas[3][2]) * 0.5f;
+    float batalla = (float) fabs(zDelantero - zTrasero);
+    float giro = 0.0f;
+
+    if (batalla > 1e-4f)
+        giro = distancia / batalla * tan((float) glm::radians(direccion));
+
+    float angMedio = ang + giro * 0.5f;
+    tx += distancia * sin(angMedio);
+    tz += distancia * cos(angMedio);
+    ry += (float) glm::degrees(giro);
 
     if (radioRueda > 0.0f)
         rr += (distancia / radioRueda) * 180.0f / 3.14159265f;
@@ -768,6 +810,9 @@ void __fastcall TEscena::InitGL()
 
 void __fastcall TEscena::UpdateProjection()
 {
+    const float orthoHalfHeight = 55.0f;
+    const float orthoDepth = 500.0f;
+
     switch (projection_mode)
     {
         case PROJECTION_PERSPECTIVE_1:
@@ -780,35 +825,42 @@ void __fastcall TEscena::UpdateProjection()
             projectionMatrix = glm::perspective(glm::radians(65.0f), xy_aspect, 0.1f, 1000.0f);
             break;
         case PROJECTION_PLAN:
-            projectionMatrix = glm::ortho(-35.0f*xy_aspect, 35.0f*xy_aspect, -35.0f, 35.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_FRONT:
-            projectionMatrix = glm::ortho(-35.0f*xy_aspect, 35.0f*xy_aspect, -35.0f, 35.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_SIDE:
-            projectionMatrix = glm::ortho(-35.0f*xy_aspect, 35.0f*xy_aspect, -35.0f, 35.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_ISOMETRIC:
-            projectionMatrix = glm::ortho(-35.0f*xy_aspect, 35.0f*xy_aspect, -35.0f, 35.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_DIMETRIC:
-            projectionMatrix = glm::ortho(-38.0f*xy_aspect, 38.0f*xy_aspect, -38.0f, 38.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_TRIMETRIC:
-            projectionMatrix = glm::ortho(-42.0f*xy_aspect, 42.0f*xy_aspect, -42.0f, 42.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             break;
         case PROJECTION_CAVALIER:
         case PROJECTION_CABINET:
         case PROJECTION_GENERAL_OBLIQUE:
         {
-            projectionMatrix = glm::ortho(-35.0f*xy_aspect, 35.0f*xy_aspect, -35.0f, 35.0f, -100.0f, 100.0f);
+            projectionMatrix = glm::ortho(-orthoHalfHeight*xy_aspect, orthoHalfHeight*xy_aspect,
+                                          -orthoHalfHeight, orthoHalfHeight, -orthoDepth, orthoDepth);
             float angle = glm::radians(oblique_angle);
             float reduction = (projection_mode == PROJECTION_CABINET) ? 0.5f :
                               (projection_mode == PROJECTION_CAVALIER) ? 1.0f : oblique_reduction;
-            float shear = (projection_mode == PROJECTION_CAVALIER || projection_mode == PROJECTION_CABINET ||
-                           projection_mode == PROJECTION_GENERAL_OBLIQUE) ? reduction : 0.0f;
-            projectionMatrix[0][2] = cos(angle)*shear;
-            projectionMatrix[1][2] = sin(angle)*shear;
+            glm::mat4 shearMatrix(1.0f);
+            shearMatrix[2][0] = cos(angle) * reduction;
+            shearMatrix[2][1] = sin(angle) * reduction;
+            projectionMatrix = projectionMatrix * shearMatrix;
             break;
         }
     }
@@ -940,6 +992,10 @@ void __fastcall TEscena::Render()
         viewMatrix      = viewMatrix*rotateMatrix;
         viewMatrix      = glm::scale(viewMatrix,glm::vec3(scale/100.0, scale/100.0, scale/100.0));
     }
+
+    if (camera_mode == CAMERA_MANUAL &&
+        projection_mode >= PROJECTION_PLAN && projection_mode <= PROJECTION_TRIMETRIC)
+        viewMatrix = viewMatrix * glm::make_mat4(view_rotate);
 
     glUniform1i(uLuz0Location, gui.light0_enabled);
     glUniform1i(uShadingLocation, shading_mode);
@@ -1246,6 +1302,9 @@ TGui::TGui()
     texture_enabled = 0;
     shadow_enabled = 1;
     axes_enabled = 1;
+    dragging_scene = false;
+    drag_x = 0;
+    drag_y = 0;
 }
 
 void controlCallback(int control)
@@ -1315,8 +1374,8 @@ void __fastcall TGui::Init(int main_window) {
     glui->add_radiobutton_to_group(projectionGroup, "Caballera");
     glui->add_radiobutton_to_group(projectionGroup, "Cabinet");
     glui->add_radiobutton_to_group(projectionGroup, "Oblicua general");
-    new GLUI_Spinner(camera, "Angulo oblicuo", &escena.oblique_angle, OBLIQUE_ID, controlCallback)->set_float_limits(0.0f, 90.0f);
-    new GLUI_Spinner(camera, "Reduccion profundidad", &escena.oblique_reduction, OBLIQUE_ID, controlCallback)->set_float_limits(0.1f, 1.0f);
+    (new GLUI_Spinner(camera, "Angulo oblicuo", &escena.oblique_angle, OBLIQUE_ID, controlCallback))->set_float_limits(0.0f, 90.0f);
+    (new GLUI_Spinner(camera, "Reduccion profundidad", &escena.oblique_reduction, OBLIQUE_ID, controlCallback))->set_float_limits(0.1f, 1.0f);
 
     GLUI_Rollout *render = new GLUI_Rollout(glui, "Renderizado y sombreado", true);
     GLUI_RadioGroup *modeGroup = new GLUI_RadioGroup(render, &polygon_mode, POLYGON_MODE_ID, controlCallback);
@@ -1378,14 +1437,14 @@ void __fastcall TGui::Init(int main_window) {
     sb->set_float_limits(-100,100);
     GLUI_Panel *light2 = new GLUI_Panel( roll_lights, "Luz 3" );
     new GLUI_Checkbox( light2, "Encendida", &light2_enabled, LIGHT2_ENABLED_ID, controlCallback );
-    new GLUI_Spinner(light2, "Intensidad:", &light2_intensity, LIGHT2_INTENSITY_ID, controlCallback)->set_float_limits(0.0, 1.0);
+    (new GLUI_Spinner(light2, "Intensidad:", &light2_intensity, LIGHT2_INTENSITY_ID, controlCallback))->set_float_limits(0.0, 1.0);
     sb = new GLUI_Scrollbar(light2, "X", GLUI_SCROLL_HORIZONTAL, &escena.light2_position[0], LIGHT2_POSITION_ID, controlCallback);
     sb->set_float_limits(-100,100);
     sb = new GLUI_Scrollbar(light2, "Y", GLUI_SCROLL_HORIZONTAL, &escena.light2_position[1], LIGHT2_POSITION_ID, controlCallback);
     sb->set_float_limits(-100,100);
     sb = new GLUI_Scrollbar(light2, "Z", GLUI_SCROLL_HORIZONTAL, &escena.light2_position[2], LIGHT2_POSITION_ID, controlCallback);
     sb->set_float_limits(-100,100);
-    new GLUI_Spinner(roll_lights, "Ambiental:", &escena.ambient_intensity, 0, controlCallback)->set_float_limits(0.0, 1.0);
+    (new GLUI_Spinner(roll_lights, "Ambiental:", &escena.ambient_intensity, 0, controlCallback))->set_float_limits(0.0, 1.0);
 
 
     // A�ade una separaci�n
@@ -1451,6 +1510,7 @@ void __fastcall TGui::Init(int main_window) {
     GLUI_Translation *trans_z = new GLUI_Translation( glui2, "Traslacion Escena Z", GLUI_TRANSLATION_Z, &escena.scale );
     trans_z->set_speed( .005 );
 
+    CapturePanelLayout(glui);
 }
 
 /**************************************** TGui::ControlCallback() *******************/
@@ -1592,6 +1652,20 @@ void __fastcall TGui::Reshape( int xx, int yy )
 
 void __fastcall TGui::Motion(int x, int y )
 {
+    if (dragging_scene)
+    {
+        int dx = x - drag_x;
+        int dy = y - drag_y;
+        if (escena.camera_mode == CAMERA_MANUAL)
+        {
+            glm::mat4 rotation = glm::make_mat4(escena.view_rotate);
+            rotation = glm::rotate(rotation, glm::radians(dx * 0.5f), glm::vec3(0, 1, 0));
+            rotation = glm::rotate(rotation, glm::radians(dy * 0.5f), glm::vec3(1, 0, 0));
+            memcpy(escena.view_rotate, glm::value_ptr(rotation), 16 * sizeof(float));
+        }
+        drag_x = x;
+        drag_y = y;
+    }
     glutPostRedisplay();
 }
 
@@ -1599,6 +1673,84 @@ void __fastcall TGui::Motion(int x, int y )
 
 void __fastcall TGui::Mouse(int button, int button_state, int x, int y )
 {
-    escena.Pick3D(x, y);
+    if (button != GLUT_LEFT_BUTTON)
+        return;
+
+    if (button_state == GLUT_DOWN)
+    {
+        int vx, vy, vw, vh;
+        GLUI_Master.get_viewport_area(&vx, &vy, &vw, &vh);
+        int glY = glutGet(GLUT_WINDOW_HEIGHT) - y - 1;
+        dragging_scene = (x >= vx && x < vx + vw && glY >= vy && glY < vy + vh);
+        drag_x = x;
+        drag_y = y;
+        if (dragging_scene)
+            escena.Pick3D(x, y);
+    }
+    else
+    {
+        dragging_scene = false;
+    }
+}
+
+void __fastcall TGui::ScrollOptionsPanel(float notches)
+{
+    if (glui == NULL || notches == 0.0f || panelControlPositions.empty())
+        return;
+
+    bool layoutChanged = false;
+    for (size_t i = 0; i < panelControlPositions.size(); i++)
+    {
+        if (panelControlPositions[i].control->y_abs !=
+            panelControlPositions[i].y + panelScrollOffset)
+        {
+            layoutChanged = true;
+            break;
+        }
+    }
+    if (layoutChanged)
+        CapturePanelLayout(glui);
+
+    int previousWindow = glutGetWindow();
+    int panelWindow = glui->get_glut_window_id();
+    glutSetWindow(panelWindow);
+    int panelHeight = glutGet(GLUT_WINDOW_HEIGHT);
+
+    int minY = 0;
+    int maxY = 0;
+    bool hasVisibleControl = false;
+    for (size_t i = 0; i < panelControlPositions.size(); i++)
+    {
+        GLUI_Control *control = panelControlPositions[i].control;
+        if (control->hidden)
+            continue;
+        int y = panelControlPositions[i].y;
+        if (!hasVisibleControl || y < minY)
+            minY = y;
+        if (!hasVisibleControl || y + control->h > maxY)
+            maxY = y + control->h;
+        hasVisibleControl = true;
+    }
+
+    int maxOffset = hasVisibleControl ? maxY - minY - panelHeight + 12 : 0;
+    if (maxOffset < 0)
+        maxOffset = 0;
+    int nextOffset = panelScrollOffset - (int) (notches * 60.0f);
+    if (nextOffset < 0)
+        nextOffset = 0;
+    if (nextOffset > maxOffset)
+        nextOffset = maxOffset;
+
+    if (nextOffset != panelScrollOffset)
+    {
+        panelScrollOffset = nextOffset;
+        for (size_t i = 0; i < panelControlPositions.size(); i++)
+            panelControlPositions[i].control->y_abs =
+                panelControlPositions[i].y + panelScrollOffset;
+        glutPostRedisplay();
+    }
+
+    if (previousWindow != 0 && previousWindow != panelWindow)
+        glutSetWindow(previousWindow);
 }
 

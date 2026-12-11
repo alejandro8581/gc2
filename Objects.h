@@ -47,7 +47,7 @@
 
 #define COCHE_ID	    500     // Vehiculo (carruaje.3ds + RuedaDelantera.3ds + RuedaTrasera.3ds)
 
-// Distancia que avanza el coche en cada pulsacion de las flechas.
+// Distancia de avance por paso al mantener pulsadas las flechas.
 // Si tu coche va marcha atras al pulsar la flecha arriba, cambia el signo.
 #define PASO_COCHE      0.05f
 
@@ -319,6 +319,9 @@ public:
         GLUI_RadioGroup *radio;
         GLUI_Panel      *obj_panel;
         GLUI_Rotation   *view_rot;
+        bool            dragging_scene;
+        int             drag_x;
+        int             drag_y;
 
 public:
         TGui();
@@ -328,6 +331,7 @@ public:
         void __fastcall Reshape( int x, int y  );
         void __fastcall Motion( int x, int y  );
         void __fastcall Mouse(int button, int button_state, int x, int y );
+        void __fastcall ScrollOptionsPanel(float notches);
 };
 
 //************************************************************** Variables de clase
